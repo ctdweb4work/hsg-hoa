@@ -28,30 +28,52 @@
 /* ---- luật ΔCTPT theo thuốc thử. Chỉ sinh CẢNH BÁO, không phải lỗi cứng,
        vì thuốc thử viết tự do nên khớp chuỗi có thể trượt. ---- */
 const RULES = [
-  { re:/pd\(oac\)2|heck/i,            need:d=>d.H<0&&(d.I<0||d.Br<0||d.Cl<0), say:"Heck thường là −HX" },
+  // Heck luôn mất 1 halogen (X rời đi cùng H qua chu trình Pd); tổng H có thể TĂNG nếu
+  // là Heck LIÊN phân tử (mảnh anken mới mang thêm H vào) nên không đòi H phải giảm.
+  { re:/pd\(oac\)2|heck/i,            need:d=>(d.I||0)<0||(d.Br||0)<0||(d.Cl||0)<0, say:"Heck phải mất 1 halogen (X rời đi cùng H)" },
   { re:/bu4nf|tbaf/i,                 need:d=>(d.Si||0)<0,                    say:"TBAF phải làm mất Si" },
   { re:/tbdpsc|tbscl|tmscl|sicl/i,    need:d=>(d.Si||0)>0,                    say:"bảo vệ silyl phải thêm Si" },
-  { re:/pcc|dess|dmp|swern|tpap|mno2/i,need:d=>d.H<0&&!d.C&&!d.O,             say:"oxi hoá ancol → cacbonyl là −2H" },
+  // Swern dùng (COCl)2/DMSO nhưng KHÔNG tạo clorua axit — nhận diện riêng để khỏi
+  // trùng với luật SOCl2 phía dưới (loại trừ bằng "exclude").
+  { re:/pcc|dess|dmp|swern|tpap|mno2|\(cocl\)2.*dmso|dmso.*\(cocl\)2/i,
+                                      need:d=>d.H<0&&!d.C&&!d.O,             say:"oxi hoá ancol → cacbonyl là −2H" },
   // khử: H tăng, HOẶC O giảm (este → ancol thì nhóm ankoxi ra đi làm H tổng giảm)
   { re:/nabh4|lialh4|dibal/i,         need:d=>d.H>0||(d.O||0)<0,              say:"khử phải thêm H hoặc mất nhóm ankoxi" },
-  // Wittig: ylua LUÔN góp cacbon. Không đòi O giảm vì ylua có thể mang este/axit.
-  { re:/wittig|ph3p=|hwe/i,           need:d=>(d.C||0)>0,                     say:"Wittig phải thêm C từ ylua" },
+  // Wittig LIÊN phân tử: ylua góp cacbon từ ngoài. aza-Wittig NỘI phân tử (VD sau
+  // Staudinger) thì photphoran đã có sẵn trong phân tử, không thêm cacbon nào cả.
+  { re:/wittig|ph3p=|hwe/i, exclude:/nội phân tử|aza-wittig/i,
+                                      need:d=>(d.C||0)>0,                     say:"Wittig phải thêm C từ ylua" },
   // ngưng tụ: chỉ kiểm được khi NỘI phân tử (không thêm cacbon). Ngưng tụ liên phân tử
   // thì mảnh mới mang O vào nên O tổng vẫn tăng — không kết luận được, bỏ qua.
-  { re:/ngưng tụ|anđol|aldol|perkin|knoevenagel|claisen-schmidt/i,
+  // Loại trừ kiểu Thorpe (cộng đóng vòng của nitrin, không tách gì) và ngưng tụ amiđin
+  // kiểu etoxymetylen (nhóm OEt bị amiđin thế chỗ, tách ra là EtOH chứ không phải H2O).
+  { re:/ngưng tụ|anđol|aldol|perkin|knoevenagel|claisen-schmidt/i, exclude:/thorpe|amiđin/i,
                                       need:d=>(d.C||0)!==0||((d.O||0)<0&&d.H<0),
                                       say:"ngưng tụ nội phân tử phải tách H2O" },
-  // Diels-Alder: chỉ báo khi MẤT cacbon — cộng đóng vòng không thể làm mất mạch
-  { re:/diels|\[4\+2\]/i,             need:d=>(d.C||0)>=0,                    say:"Diels-Alder không thể làm mất cacbon" },
+  // Diels-Alder THUẬN: chỉ báo khi MẤT cacbon. Loại trừ "retro" — retro-DA (cracking
+  // nhiệt) thì ngược lại, tách bớt một mảnh nên ĐƯỢC PHÉP mất cacbon.
+  { re:/diels|\[4\+2\]/i, exclude:/retro/i, need:d=>(d.C||0)>=0,              say:"Diels-Alder (thuận) không thể làm mất cacbon" },
   { re:/hno3.*h2so4|nitro hoá/i,      need:d=>(d.N||0)>0&&(d.O||0)>0,         say:"nitro hoá là +NO2 −H" },
   { re:/fe.*hcl|sn.*hcl|h2.*(pd|ni).*nitro/i, need:d=>(d.O||0)<0&&d.H>0,      say:"khử nitro là −2O +2H" },
-  { re:/ac2o|anhi(đ|d)rit axetic/i,   need:d=>(d.C||0)>0&&(d.O||0)>0,         say:"axetyl hoá là +C2H2O" },
-  { re:/bbr3|hbr đặc|đề metyl/i,      need:d=>(d.C||0)<0,                     say:"cắt ete metyl phải mất C" },
-  { re:/ago|cerium|can\b|\(nh4\)2ce/i,need:d=>(d.C||0)<0,                     say:"oxi hoá đề metyl hoá phải mất CH3" },
+  // Ac2O đơn thuần bảo vệ OH/NH thì +C2H2O. Loại trừ khi Ac2O dùng để ĐÓNG VÒNG
+  // (Perkin, tạo anhiđrit vòng, ngưng tụ) — khi đó ΔCTPT không theo công thức đơn giản.
+  { re:/ac2o|anhi(đ|d)rit axetic/i, exclude:/đóng vòng|anhiđrit vòng|perkin|ngưng tụ/i,
+                                      need:d=>(d.C||0)>0&&(d.O||0)>0,         say:"axetyl hoá là +C2H2O" },
+  // Chỉ BBr3 (hoặc nói rõ "đề metyl") mới chắc chắn là cắt ete metyl. "HBr đặc" một
+  // mình còn dùng cho mở vòng lacton, cộng HBr vào anken... nên bỏ khỏi luật này.
+  { re:/bbr3|đề metyl hoá|cắt ete metyl/i, need:d=>(d.C||0)<0,                say:"cắt ete metyl phải mất C" },
+  // Bỏ "can\b" khỏi luật CAN (ceric ammonium nitrate) — chữ Việt không dấu "cần" hay
+  // "có thể cần" trùng với từ viết tắt CAN, gây báo động giả liên tục.
+  { re:/ago|cerium|\(nh4\)2ce/i,      need:d=>(d.C||0)<0,                     say:"oxi hoá đề metyl hoá phải mất CH3" },
   { re:/ddq/i,                        need:d=>d.H<0,                          say:"DDQ đề hiđro hoá là −2H" },
   { re:/m-cpba|mcpba/i,               need:d=>(d.O||0)>0,                     say:"m-CPBA thêm O" },
-  { re:/oso4/i,                       need:d=>(d.O||0)>0&&d.H>0,              say:"đihiđroxyl hoá là +H2O2" },
-  { re:/socl2|\(cocl\)2/i,            need:d=>(d.Cl||0)>0,                    say:"tạo clorua axit phải thêm Cl" },
+  // OsO4 ĐƠN LẺ (chỉ đihiđroxyl hoá) thì +H2O2. Nếu đi kèm NaIO4 (cắt oxi hoá kiểu
+  // Lemieux-Johnson, cắt luôn C=C thành hai cacbonyl) thì chỉ +O2, H không đổi.
+  { re:/oso4.*naio4|naio4.*oso4|lemieux|johnson/i, need:d=>(d.O||0)>0,        say:"cắt oxi hoá Lemieux-Johnson phải thêm O" },
+  { re:/oso4/i, exclude:/naio4/i,     need:d=>(d.O||0)>0&&d.H>0,              say:"đihiđroxyl hoá đơn thuần là +H2O2" },
+  // loại trừ "dmso" (Swern) và "tách nước/tạo anken" (SOCl2/pyriđin làm chất khử nước,
+  // không tạo clorua axit) khỏi luật clorua axit.
+  { re:/socl2|\(cocl\)2/i, exclude:/dmso|tách nước|tạo anken/i, need:d=>(d.Cl||0)>0, say:"tạo clorua axit phải thêm Cl" },
 ];
 
 function parseF(s){
@@ -67,11 +89,14 @@ function delta(a,b){ // b - a
 }
 const dStr=d=>Object.keys(d).sort().map(e=>(d[e]>0?"+":"")+d[e]+e).join(" ")||"không đổi";
 
-/* RDKit tính InChI cho hợp chất CƠ KIM bằng cách tách thành ion (VD thuốc thử Grignard
-   ra "C6H4Cl.BrH.Mg"), làm sai lệch số H. Với các chất này, lệch CTPT chỉ là cảnh báo
-   để người kiểm mắt thường, không phải lỗi cứng. */
+/* RDKit tính InChI cho hợp chất CƠ KIM và MUỐI ION (photphoni, amoni, cacboxylat kim
+   loại…) bằng cách tách thành các mảnh rời — VD Grignard ra "C6H4Cl.BrH.Mg", muối
+   photphoni ra "...P.BrH" — và cộng dư H ở chỗ liên kết bị cắt. Với các chất có dấu "."
+   (nhiều mảnh ion) hoặc nguyên tử mang điện tích [X+]/[X-] trong SMILES, lệch CTPT chỉ
+   là cảnh báo để người kiểm mắt thường, không phải lỗi cứng. */
 const METAL=/\[(Li|Na|K|Rb|Cs|Mg|Ca|Zn|Cu|Sn|Ti|Al|Ag|Ce|Pd|Ni|Cr|Mn|Fe|Hg|Cd|Pb)[^\]]*\]/;
-const isOrganometallic=s=>METAL.test(s||"");
+const CHARGED=/\[[A-Za-z][a-z]?[^\]]*[+-][^\]]*\]/;
+const isOrganometallic=s=>METAL.test(s||"")||CHARGED.test(s||"")||(s||"").includes(".");
 
 Chem.whenReady(()=>{
   if(!Chem.isReady()){ document.getElementById("status").textContent="RDKit không nạp được — cần mạng."; return; }
@@ -117,7 +142,7 @@ Chem.whenReady(()=>{
       const cur=s.formula&&s.formula!=="—"?s.formula:fReal;
       if(prev&&cur){
         const d=delta(prev,cur), rg=[].concat(s.reagents).join(" ")+" "+(s.type||"");
-        RULES.forEach(r=>{ if(r.re.test(rg)&&!r.need(d)){
+        RULES.forEach(r=>{ if(r.re.test(rg)&&!(r.exclude&&r.exclude.test(rg))&&!r.need(d)){
           rows.push([p.id,s.id,"W",`ΔCTPT = ${dStr(d)} — ${r.say}`,rg.slice(0,60)]); nWarn++;
         }});
       }

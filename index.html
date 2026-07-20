@@ -50,6 +50,12 @@
 <section id="library" class="panel">
   <div class="lib-tools">
     <input id="lib-search" class="input" placeholder="Tìm theo tên, thẻ, thuốc thử…">
+    <select id="lib-kind" class="input">
+      <option value="">Mọi dạng</option>
+      <option value="scheme">Sơ đồ nhiều bước</option>
+      <option value="drill">Drill 1 bước</option>
+    </select>
+    <select id="lib-topic" class="input"><option value="">Mọi chuyên đề</option></select>
     <select id="lib-filter" class="input">
       <option value="">Mọi độ khó</option>
       <option value="2">★★ Cơ bản</option>
@@ -58,6 +64,7 @@
       <option value="5">★★★★★ Rất khó</option>
     </select>
   </div>
+  <div id="lib-count" class="muted" style="margin-bottom:12px"></div>
   <div id="lib-list" class="cards"></div>
 </section>
 
@@ -113,6 +120,7 @@
 
 <script src="data/reactions.js"></script>
 <script src="data/problems.js"></script>
+<script src="data/bank.js"></script>
 <script src="js/chem.js"></script>
 <script src="js/store.js"></script>
 <script src="js/app.js"></script>

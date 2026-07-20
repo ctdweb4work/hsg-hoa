@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Cổng kiểm định ngân hàng bài</title>
+<link rel="stylesheet" href="css/style.css">
+<style>
+  body{padding:24px;max-width:1100px;margin:0 auto}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin-top:14px}
+  th,td{text-align:left;padding:6px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:500;font-size:11.5px;text-transform:uppercase}
+  .E{color:var(--bad)} .W{color:var(--warn)} .sum{display:flex;gap:20px;flex-wrap:wrap;margin:18px 0}
+  .sum div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 18px;min-width:120px}
+</style>
+</head>
+<body>
+<h1>Cổng kiểm định ngân hàng bài</h1>
+<p class="muted">Kiểm 3 lớp: SMILES hợp lệ → CTPT khớp SMILES → ΔCTPT hợp lý với thuốc thử.</p>
+<div id="status" class="chip warn">Đang nạp RDKit…</div>
+<div id="sum" class="sum"></div>
+<div id="out"></div>
+
+<script src="data/reactions.js"></script>
+<script src="data/problems.js"></script>
+<script src="data/bank.js" onerror="window.BANK=[]"></script>
+<script src="js/chem.js"></script>
+<script>
+/* ---- luật ΔCTPT theo thuốc thử. Chỉ sinh CẢNH BÁO, không phải lỗi cứng,
+       vì thuốc thử viết tự do nên khớp chuỗi có thể trượt. ---- */
+const RULES = [
+  { re:/pd\(oac\)2|heck/i,            need:d=>d.H<0&&(d.I<0||d.Br<0||d.Cl<0), say:"Heck thường là −HX" },
+  { re:/bu4nf|tbaf/i,                 need:d=>(d.Si||0)<0,                    say:"TBAF phải làm mất Si" },
+  { re:/tbdpsc|tbscl|tmscl|sicl/i,    need:d=>(d.Si||0)>0,                    say:"bảo vệ silyl phải thêm Si" },
+  { re:/pcc|dess|dmp|swern|tpap|mno2/i,need:d=>d.H<0&&!d.C&&!d.O,             say:"oxi hoá ancol → cacbonyl là −2H" },
+  { re:/nabh4|lialh4|dibal/i,         need:d=>d.H>0,                          say:"khử phải thêm H" },
+  { re:/wittig|ph3p=|=ch2|hwe/i,      need:d=>(d.O||0)<0,                     say:"Wittig phải mất O của C=O" },
+  { re:/ngưng tụ|anđol|aldol|perkin|knoevenagel|claisen-schmidt/i,
+                                      need:d=>(d.O||0)<0&&d.H<0,              say:"ngưng tụ thường là −H2O" },
+  { re:/diels|\[4\+2\]/i,             need:d=>Object.values(d).every(v=>v>=0),say:"Diels-Alder cộng nguyên vẹn, không mất mảnh" },
+  { re:/hno3.*h2so4|nitro hoá/i,      need:d=>(d.N||0)>0&&(d.O||0)>0,         say:"nitro hoá là +NO2 −H" },
+  { re:/fe.*hcl|sn.*hcl|h2.*(pd|ni).*nitro/i, need:d=>(d.O||0)<0&&d.H>0,      say:"khử nitro là −2O +2H" },
+  { re:/ac2o|anhi(đ|d)rit axetic/i,   need:d=>(d.C||0)>0&&(d.O||0)>0,         say:"axetyl hoá là +C2H2O" },
+  { re:/bbr3|hbr đặc|đề metyl/i,      need:d=>(d.C||0)<0,                     say:"cắt ete metyl phải mất C" },
+  { re:/ago|cerium|can\b|\(nh4\)2ce/i,need:d=>(d.C||0)<0,                     say:"oxi hoá đề metyl hoá phải mất CH3" },
+  { re:/ddq/i,                        need:d=>d.H<0,                          say:"DDQ đề hiđro hoá là −2H" },
+  { re:/m-cpba|mcpba/i,               need:d=>(d.O||0)>0,                     say:"m-CPBA thêm O" },
+  { re:/oso4/i,                       need:d=>(d.O||0)>0&&d.H>0,              say:"đihiđroxyl hoá là +H2O2" },
+  { re:/socl2|\(cocl\)2/i,            need:d=>(d.Cl||0)>0,                    say:"tạo clorua axit phải thêm Cl" },
+];
+
+function parseF(s){
+  const n={}; if(!s) return n;
+  let re=/([A-Z][a-z]?)(\d*)/g,m;
+  while((m=re.exec(s))) if(m[1]) n[m[1]]=(n[m[1]]||0)+(m[2]?+m[2]:1);
+  return n;
+}
+function delta(a,b){ // b - a
+  const A=parseF(a),B=parseF(b),d={};
+  new Set([...Object.keys(A),...Object.keys(B)]).forEach(e=>{const v=(B[e]||0)-(A[e]||0); if(v) d[e]=v;});
+  return d;
+}
+const dStr=d=>Object.keys(d).sort().map(e=>(d[e]>0?"+":"")+d[e]+e).join(" ")||"không đổi";
+
+Chem.whenReady(()=>{
+  if(!Chem.isReady()){ document.getElementById("status").textContent="RDKit không nạp được — cần mạng."; return; }
+  document.getElementById("status").className="chip ok";
+  document.getElementById("status").textContent="RDKit sẵn sàng";
+
+  const all=(window.PROBLEMS||[]).concat(window.BANK||[]);
+  const rows=[]; let nStep=0,nSmi=0,nErr=0,nWarn=0;
+
+  all.forEach(p=>{
+    let prev=p.start.formula;
+    // chất đầu
+    if(p.start.smiles){
+      if(!Chem.valid(p.start.smiles)) rows.push([p.id,"đầu","E","SMILES chất đầu không hợp lệ",p.start.smiles]);
+      else{
+        const f=Chem.formulaOf(p.start.smiles);
+        if(Chem.normFormula(f)!==Chem.normFormula(p.start.formula)){
+          rows.push([p.id,"đầu","E",`CTPT lệch: SMILES cho ${f}, đề ghi ${p.start.formula}`,p.start.smiles]);
+          prev=f;
+        }
+      }
+    }
+    p.steps.forEach(s=>{
+      nStep++;
+      const smi=s.answer?s.answer.smiles:null;
+      let fReal=null;
+      if(smi){
+        nSmi++;
+        if(!Chem.valid(smi)){ rows.push([p.id,s.id,"E","SMILES không hợp lệ",smi]); nErr++; }
+        else{
+          fReal=Chem.formulaOf(smi);
+          if(s.formula&&s.formula!=="—"&&Chem.normFormula(fReal)!==Chem.normFormula(s.formula)){
+            rows.push([p.id,s.id,"E",`CTPT lệch: SMILES cho ${fReal}, đề ghi ${s.formula}`,smi]); nErr++;
+          }
+        }
+      }
+      // ΔCTPT vs thuốc thử
+      const cur=s.formula&&s.formula!=="—"?s.formula:fReal;
+      if(prev&&cur){
+        const d=delta(prev,cur), rg=[].concat(s.reagents).join(" ")+" "+(s.type||"");
+        RULES.forEach(r=>{ if(r.re.test(rg)&&!r.need(d)){
+          rows.push([p.id,s.id,"W",`ΔCTPT = ${dStr(d)} — ${r.say}`,rg.slice(0,60)]); nWarn++;
+        }});
+      }
+      if(cur) prev=cur;
+      // chất lượng sư phạm
+      if(!s.hints||s.hints.length<2){ rows.push([p.id,s.id,"W","dưới 2 gợi ý",""]); nWarn++; }
+      if(!s.explain||s.explain.length<40){ rows.push([p.id,s.id,"W","lập luận quá ngắn",""]); nWarn++; }
+    });
+  });
+
+  document.getElementById("sum").innerHTML=[
+    ["Bài",all.length],["Bước",nStep],["Bước có cấu trúc",nSmi],
+    ["Lỗi cứng",nErr],["Cảnh báo",nWarn]
+  ].map(([k,v])=>`<div><p class="muted">${k}</p><div class="stat">${v}</div></div>`).join("");
+
+  document.getElementById("out").innerHTML = rows.length
+    ? `<table><tr><th>Bài</th><th>Bước</th><th>Loại</th><th>Vấn đề</th><th>Chi tiết</th></tr>`
+      + rows.map(r=>`<tr class="${r[2]}"><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]==="E"?"LỖI":"cảnh báo"}</td><td>${r[3]}</td><td class="mono">${(r[4]||"").replace(/</g,"&lt;")}</td></tr>`).join("")
+      + `</table>`
+    : `<p style="color:var(--ok)">Không phát hiện vấn đề nào.</p>`;
+
+  window.REPORT={total:all.length,steps:nStep,withStruct:nSmi,errors:nErr,warnings:nWarn,
+    rows:rows.map(r=>({bai:r[0],buoc:r[1],loai:r[2],vande:r[3]}))};
+});
+</script>
+</body>
+</html>

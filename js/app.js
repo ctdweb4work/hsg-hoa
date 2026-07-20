@@ -4,9 +4,9 @@
   const $$ = s => Array.from(document.querySelectorAll(s));
   const esc = t => String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-  const S = { problem: null, step: 0, hints: {}, graded: {} };
+  const S = { problem: null, step: 0, hints: {}, graded: {}, queue: [] };
 
-  function allProblems() { return window.PROBLEMS.concat(Store.customs()); }
+  function allProblems() { return window.PROBLEMS.concat(window.BANK || [], Store.customs()); }
   function findProblem(id) { return allProblems().find(p => p.id === id); }
 
   /* ---------------- tabs ---------------- */
@@ -96,6 +96,10 @@
     if (res.status === "correct" || res.status === "unchecked") {
       Store.mark(p.id, st.id, true, S.hints[st.id] || 0);
       showAnswer(); renderScheme();
+      if (S.queue.length) {
+        fb.innerHTML += ` <button id="btn-nq" class="btn sm" style="margin-left:8px">Bài tiếp (còn ${S.queue.length}) →</button>`;
+        $("#btn-nq").onclick = () => openProblem(findProblem(S.queue.shift()));
+      }
     } else if (res.status !== "invalid") {
       Store.mark(p.id, st.id, false, S.hints[st.id] || 0);
     }
@@ -138,27 +142,51 @@
     $("#practice").classList.add("active");
   }
 
-  function renderLibrary() {
+  function libFiltered() {
     const q = ($("#lib-search").value || "").toLowerCase();
-    const d = $("#lib-filter").value;
-    const list = allProblems().filter(p => {
-      const hay = (p.title + p.source + p.tags.join(" ") + p.steps.map(s => s.reagents.join(" ")).join(" ")).toLowerCase();
-      return hay.includes(q) && (!d || String(p.difficulty) === d);
+    const d = $("#lib-filter").value, k = $("#lib-kind").value, tp = $("#lib-topic").value;
+    return allProblems().filter(p => {
+      const hay = (p.title + p.source + (p.topic || "") + p.tags.join(" ")
+        + p.steps.map(s => s.reagents.join(" ") + s.type).join(" ")).toLowerCase();
+      return hay.includes(q) && (!d || String(p.difficulty) === d)
+        && (!k || (p.kind || "scheme") === k) && (!tp || p.topic === tp);
     });
-    $("#lib-list").innerHTML = list.map(p => {
+  }
+
+  function fillTopics() {
+    const cur = $("#lib-topic").value;
+    const ts = [...new Set(allProblems().map(p => p.topic).filter(Boolean))].sort();
+    $("#lib-topic").innerHTML = `<option value="">Mọi chuyên đề</option>`
+      + ts.map(t => `<option value="${esc(t)}"${t === cur ? " selected" : ""}>${esc(t)}</option>`).join("");
+  }
+
+  function renderLibrary() {
+    const list = libFiltered();
+    const drills = list.filter(p => p.kind === "drill");
+    $("#lib-count").innerHTML = `${list.length} bài`
+      + (drills.length > 1 ? ` · <a href="#" id="run-drill" style="color:var(--acc)">▶ Luyện liên tiếp ${drills.length} bài drill</a>` : "");
+    const rd = $("#run-drill");
+    if (rd) rd.onclick = e => {
+      e.preventDefault();
+      S.queue = shuffle(drills.map(p => p.id));
+      openProblem(findProblem(S.queue.shift()));
+    };
+
+    $("#lib-list").innerHTML = list.slice(0, 300).map(p => {
       const st = Store.problemStats(p);
       return `<div class="card" data-id="${p.id}">
         <h4>${esc(p.title)}</h4>
-        <p class="muted">${esc(p.source)} · ${"★".repeat(p.difficulty)} · ${p.steps.length} bước</p>
+        <p class="muted">${esc(p.source)} · ${"★".repeat(p.difficulty)} · ${p.steps.length} bước${p.kind === "drill" ? " · drill" : ""}</p>
         <div class="bar"><i style="width:${st.pct}%"></i></div>
         <p class="muted" style="margin-top:5px">${st.done}/${st.total} bước đã giải đúng</p>
-        <div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join("")}</div>
+        <div class="tags">${(p.topic ? [p.topic] : []).concat(p.tags.slice(0, 3)).map(t => `<span class="tag">${esc(t)}</span>`).join("")}</div>
       </div>`;
     }).join("") || `<p class="muted">Không có bài nào khớp.</p>`;
-    $$("#lib-list .card").forEach(c => c.onclick = () => openProblem(findProblem(c.dataset.id)));
+    if (list.length > 300) $("#lib-list").innerHTML += `<p class="muted">…và ${list.length - 300} bài nữa — hãy lọc thêm.</p>`;
+    $$("#lib-list .card").forEach(c => c.onclick = () => { S.queue = []; openProblem(findProblem(c.dataset.id)); });
   }
-  $("#lib-search").oninput = renderLibrary;
-  $("#lib-filter").onchange = renderLibrary;
+  function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+  ["#lib-search", "#lib-filter", "#lib-kind", "#lib-topic"].forEach(s => { $(s).oninput = renderLibrary; $(s).onchange = renderLibrary; });
 
   $("#btn-next-problem").onclick = () => {
     const all = allProblems(), i = all.findIndex(p => p.id === S.problem.id);
@@ -267,7 +295,7 @@
   };
 
   /* ---------------- khởi động ---------------- */
-  renderRx(); renderEditorSteps();
+  renderRx(); renderEditorSteps(); fillTopics();
   Chem.whenReady(() => {
     openProblem(window.PROBLEMS[0]);
     renderLibrary();

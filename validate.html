@@ -32,11 +32,17 @@ const RULES = [
   { re:/bu4nf|tbaf/i,                 need:d=>(d.Si||0)<0,                    say:"TBAF phải làm mất Si" },
   { re:/tbdpsc|tbscl|tmscl|sicl/i,    need:d=>(d.Si||0)>0,                    say:"bảo vệ silyl phải thêm Si" },
   { re:/pcc|dess|dmp|swern|tpap|mno2/i,need:d=>d.H<0&&!d.C&&!d.O,             say:"oxi hoá ancol → cacbonyl là −2H" },
-  { re:/nabh4|lialh4|dibal/i,         need:d=>d.H>0,                          say:"khử phải thêm H" },
-  { re:/wittig|ph3p=|=ch2|hwe/i,      need:d=>(d.O||0)<0,                     say:"Wittig phải mất O của C=O" },
+  // khử: H tăng, HOẶC O giảm (este → ancol thì nhóm ankoxi ra đi làm H tổng giảm)
+  { re:/nabh4|lialh4|dibal/i,         need:d=>d.H>0||(d.O||0)<0,              say:"khử phải thêm H hoặc mất nhóm ankoxi" },
+  // Wittig: ylua LUÔN góp cacbon. Không đòi O giảm vì ylua có thể mang este/axit.
+  { re:/wittig|ph3p=|hwe/i,           need:d=>(d.C||0)>0,                     say:"Wittig phải thêm C từ ylua" },
+  // ngưng tụ: chỉ kiểm được khi NỘI phân tử (không thêm cacbon). Ngưng tụ liên phân tử
+  // thì mảnh mới mang O vào nên O tổng vẫn tăng — không kết luận được, bỏ qua.
   { re:/ngưng tụ|anđol|aldol|perkin|knoevenagel|claisen-schmidt/i,
-                                      need:d=>(d.O||0)<0&&d.H<0,              say:"ngưng tụ thường là −H2O" },
-  { re:/diels|\[4\+2\]/i,             need:d=>Object.values(d).every(v=>v>=0),say:"Diels-Alder cộng nguyên vẹn, không mất mảnh" },
+                                      need:d=>(d.C||0)!==0||((d.O||0)<0&&d.H<0),
+                                      say:"ngưng tụ nội phân tử phải tách H2O" },
+  // Diels-Alder: chỉ báo khi MẤT cacbon — cộng đóng vòng không thể làm mất mạch
+  { re:/diels|\[4\+2\]/i,             need:d=>(d.C||0)>=0,                    say:"Diels-Alder không thể làm mất cacbon" },
   { re:/hno3.*h2so4|nitro hoá/i,      need:d=>(d.N||0)>0&&(d.O||0)>0,         say:"nitro hoá là +NO2 −H" },
   { re:/fe.*hcl|sn.*hcl|h2.*(pd|ni).*nitro/i, need:d=>(d.O||0)<0&&d.H>0,      say:"khử nitro là −2O +2H" },
   { re:/ac2o|anhi(đ|d)rit axetic/i,   need:d=>(d.C||0)>0&&(d.O||0)>0,         say:"axetyl hoá là +C2H2O" },
@@ -60,6 +66,12 @@ function delta(a,b){ // b - a
   return d;
 }
 const dStr=d=>Object.keys(d).sort().map(e=>(d[e]>0?"+":"")+d[e]+e).join(" ")||"không đổi";
+
+/* RDKit tính InChI cho hợp chất CƠ KIM bằng cách tách thành ion (VD thuốc thử Grignard
+   ra "C6H4Cl.BrH.Mg"), làm sai lệch số H. Với các chất này, lệch CTPT chỉ là cảnh báo
+   để người kiểm mắt thường, không phải lỗi cứng. */
+const METAL=/\[(Li|Na|K|Rb|Cs|Mg|Ca|Zn|Cu|Sn|Ti|Al|Ag|Ce|Pd|Ni|Cr|Mn|Fe|Hg|Cd|Pb)[^\]]*\]/;
+const isOrganometallic=s=>METAL.test(s||"");
 
 Chem.whenReady(()=>{
   if(!Chem.isReady()){ document.getElementById("status").textContent="RDKit không nạp được — cần mạng."; return; }
@@ -92,7 +104,12 @@ Chem.whenReady(()=>{
         else{
           fReal=Chem.formulaOf(smi);
           if(s.formula&&s.formula!=="—"&&Chem.normFormula(fReal)!==Chem.normFormula(s.formula)){
-            rows.push([p.id,s.id,"E",`CTPT lệch: SMILES cho ${fReal}, đề ghi ${s.formula}`,smi]); nErr++;
+            if(isOrganometallic(smi)){
+              rows.push([p.id,s.id,"W",`CTPT lệch trên hợp chất cơ kim (RDKit tách ion): SMILES cho ${fReal}, đề ghi ${s.formula} — kiểm mắt thường`,smi]); nWarn++;
+              fReal=s.formula;
+            } else {
+              rows.push([p.id,s.id,"E",`CTPT lệch: SMILES cho ${fReal}, đề ghi ${s.formula}`,smi]); nErr++;
+            }
           }
         }
       }

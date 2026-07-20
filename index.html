@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HSGQG Hóa — Luyện sơ đồ tổng hợp hữu cơ</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">⌬</span>
+    <div>
+      <h1>Luyện sơ đồ tổng hợp hữu cơ</h1>
+      <p class="sub">Ôn thi HSG Quốc gia môn Hóa học</p>
+    </div>
+  </div>
+  <nav class="tabs">
+    <button class="tab active" data-tab="practice">Luyện tập</button>
+    <button class="tab" data-tab="library">Thư viện</button>
+    <button class="tab" data-tab="lookup">Tra cứu phản ứng</button>
+    <button class="tab" data-tab="editor">Soạn bài</button>
+    <button class="tab" data-tab="progress">Tiến độ</button>
+  </nav>
+  <div class="status"><span id="rdkit-status" class="chip warn">Đang tải bộ chấm…</span></div>
+</header>
+
+<main>
+
+<!-- ============ LUYỆN TẬP ============ -->
+<section id="practice" class="panel active">
+  <div class="practice-head">
+    <div>
+      <h2 id="p-title">—</h2>
+      <p id="p-meta" class="muted"></p>
+    </div>
+    <div class="head-actions">
+      <label class="toggle"><input type="checkbox" id="opt-stereo"> Chấm chặt lập thể</label>
+      <button id="btn-next-problem" class="btn ghost">Bài khác →</button>
+    </div>
+  </div>
+
+  <div id="scheme" class="scheme"></div>
+
+  <div id="workbench" class="workbench"></div>
+</section>
+
+<!-- ============ THƯ VIỆN ============ -->
+<section id="library" class="panel">
+  <div class="lib-tools">
+    <input id="lib-search" class="input" placeholder="Tìm theo tên, thẻ, thuốc thử…">
+    <select id="lib-filter" class="input">
+      <option value="">Mọi độ khó</option>
+      <option value="2">★★ Cơ bản</option>
+      <option value="3">★★★ Trung bình</option>
+      <option value="4">★★★★ Khó</option>
+      <option value="5">★★★★★ Rất khó</option>
+    </select>
+  </div>
+  <div id="lib-list" class="cards"></div>
+</section>
+
+<!-- ============ TRA CỨU ============ -->
+<section id="lookup" class="panel">
+  <input id="rx-search" class="input wide" placeholder="Gõ thuốc thử hoặc biến đổi: n-BuLi, LDA, Pd(OAc)2, DMF, TBAF, AgO…">
+  <div id="rx-list" class="rx-list"></div>
+</section>
+
+<!-- ============ SOẠN BÀI ============ -->
+<section id="editor" class="panel">
+  <div class="editor-grid">
+    <div>
+      <h3>Thông tin bài</h3>
+      <input id="e-title" class="input" placeholder="Tiêu đề bài">
+      <input id="e-source" class="input" placeholder="Nguồn (VD: HSGQG 2024 — synarchive)">
+      <input id="e-tags" class="input" placeholder="Thẻ, cách nhau bởi dấu phẩy">
+      <select id="e-diff" class="input">
+        <option value="2">★★ Cơ bản</option><option value="3" selected>★★★ Trung bình</option>
+        <option value="4">★★★★ Khó</option><option value="5">★★★★★ Rất khó</option>
+      </select>
+      <h3>Chất đầu</h3>
+      <input id="e-start-name" class="input" placeholder="Tên chất đầu">
+      <input id="e-start-smiles" class="input mono" placeholder="SMILES chất đầu">
+      <h3>Các bước</h3>
+      <div id="e-steps"></div>
+      <button id="e-add-step" class="btn ghost">+ Thêm bước</button>
+    </div>
+    <div>
+      <h3>Xem trước &amp; xuất</h3>
+      <div id="e-preview" class="preview"></div>
+      <div class="row">
+        <button id="e-save" class="btn">Lưu vào thư viện</button>
+        <button id="e-export" class="btn ghost">Xuất JSON</button>
+        <button id="e-import" class="btn ghost">Nhập JSON</button>
+      </div>
+      <textarea id="e-json" class="input mono json" placeholder="JSON hiện ở đây…"></textarea>
+    </div>
+  </div>
+</section>
+
+<!-- ============ TIẾN ĐỘ ============ -->
+<section id="progress" class="panel">
+  <div id="prog-summary" class="cards"></div>
+  <h3>Cần ôn lại (lặp ngắt quãng)</h3>
+  <div id="prog-review" class="rx-list"></div>
+  <div class="row" style="margin-top:24px">
+    <button id="btn-reset" class="btn danger ghost">Xoá toàn bộ tiến độ</button>
+  </div>
+</section>
+
+</main>
+
+<script src="data/reactions.js"></script>
+<script src="data/problems.js"></script>
+<script src="js/chem.js"></script>
+<script src="js/store.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
